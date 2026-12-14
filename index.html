@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>دردشة عشوائية</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #121212;
+      color: #f5f5f5;
+      margin: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    .box {
+      width: 100%;
+      max-width: 480px;
+      height: 85vh;
+      background: #1e1e1e;
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+    }
+    .header {
+      padding: 15px;
+      background: #272727;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: bold;
+    }
+    .messages {
+      flex: 1;
+      padding: 15px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg {
+      padding: 10px 14px;
+      border-radius: 10px;
+      max-width: 80%;
+      word-wrap: break-word;
+      line-height: 1.4;
+    }
+    .me {
+      background: #2563eb;
+      align-self: flex-start;
+    }
+    .stranger {
+      background: #333333;
+      align-self: flex-end;
+    }
+    .status {
+      text-align: center;
+      color: #aaa;
+      font-size: 13px;
+      margin: 5px 0;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      padding: 12px;
+      background: #272727;
+    }
+    input {
+      flex: 1;
+      padding: 10px;
+      border-radius: 8px;
+      border: none;
+      outline: none;
+      font-size: 15px;
+    }
+    button {
+      padding: 10px 14px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-weight: bold;
+    }
+    .btn-send { background: #22c55e; color: #fff; }
+    .btn-skip { background: #ef4444; color: #fff; }
+    .btn-start { background: #3b82f6; color: #fff; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <div class="header">
+      <span>دردشة مع مجهول</span>
+      <span id="stateText" style="font-size: 13px; color: #9ca3af;">غير متصل</span>
+    </div>
+
+    <div class="messages" id="messages">
+      <div class="status">اضغط "بحث عن شخص" لبدء محادثة نصية عشوائية.</div>
+    </div>
+
+    <div class="controls">
+      <button id="startBtn" class="btn-start">بحث عن شخص</button>
+      <input id="msgInput" type="text" placeholder="اكتب رسالتك..." disabled />
+      <button id="sendBtn" class="btn-send" disabled>إرسال</button>
+      <button id="skipBtn" class="btn-skip" disabled>تخطي</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    const messagesEl = document.getElementById('messages');
+    const stateText = document.getElementById('stateText');
+    const startBtn = document.getElementById('startBtn');
+    const skipBtn = document.getElementById('skipBtn');
+    const msgInput = document.getElementById('msgInput');
+    const sendBtn = document.getElementById('sendBtn');
+
+    let inChat = false;
+
+    function addStatus(text) {
+      const div = document.createElement('div');
+      div.className = 'status';
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function addMessage(text, type) {
+      const div = document.createElement('div');
+      div.className = `msg ${type}`;
+      div.textContent = text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function setChatState(active) {
+      inChat = active;
+      msgInput.disabled = !active;
+      sendBtn.disabled = !active;
+      skipBtn.disabled = !active;
+      startBtn.disabled = active;
+    }
+
+    startBtn.addEventListener('click', () => {
+      messagesEl.innerHTML = '';
+      stateText.textContent = 'جاري البحث...';
+      startBtn.disabled = true;
+      addStatus('يتم البحث عن شخص متصل الآن...');
+      socket.emit('find_partner');
+    });
+
+    skipBtn.addEventListener('click', () => {
+      socket.emit('skip_partner');
+    });
+
+    function sendMessage() {
+      const text = msgInput.value.trim();
+      if (!text || !inChat) return;
+      addMessage(text, 'me');
+      socket.emit('chat_message', text);
+      msgInput.value = '';
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    msgInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') sendMessage();
+    });
+
+    socket.on('waiting', () => {
+      stateText.textContent = 'في الانتظار';
+    });
+
+    socket.on('matched', () => {
+      stateText.textContent = 'متصل بشخص';
+      setChatState(true);
+      addStatus('تم الربط! قل مرحباً.');
+      msgInput.focus();
+    });
+
+    socket.on('chat_message', (msg) => {
+      addMessage(msg, 'stranger');
+    });
+
+    socket.on('partner_left', () => {
+      stateText.textContent = 'انتهت المحادثة';
+      setChatState(false);
+      addStatus('غادر الطرف الآخر المحادثة. يمكنك البحث عن شخص جديد.');
+    });
+
+    socket.on('skipped', () => {
+      stateText.textContent = 'تم التخطي';
+      setChatState(false);
+      addStatus('تم إنهاء المحادثة. اضغط "بحث عن شخص" للبدء من جديد.');
+    });
+  </script>
+</body>
+</html>
